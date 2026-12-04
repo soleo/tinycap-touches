@@ -65,7 +65,10 @@ final class WindowWatcher {
     var visibility: TouchIndicators.Visibility
     private let rings = TouchRings()
     private var observers: [WeakObserver] = []
-    private var token: NSObjectProtocol?
+    private var tokens: [NSObjectProtocol] = []
+    /// The text field being typed in, if any. While it is a password field no rings
+    /// are drawn, so a recording can't show which keys were tapped.
+    private weak var editingField: UITextField?
 
     private struct WeakObserver {
         weak var observer: TouchObserver?
@@ -76,12 +79,25 @@ final class WindowWatcher {
     }
 
     func start() {
-        token = NotificationCenter.default.addObserver(
+        let center = NotificationCenter.default
+        tokens.append(center.addObserver(
             forName: UIWindow.didBecomeVisibleNotification, object: nil, queue: .main
         ) { [weak self] note in
             guard let window = note.object as? UIWindow else { return }
             MainActor.assumeIsolated { self?.attach(to: window) }
-        }
+        })
+        tokens.append(center.addObserver(
+            forName: UITextField.textDidBeginEditingNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let field = note.object as? UITextField else { return }
+            MainActor.assumeIsolated { self?.beganEditing(field) }
+        })
+        tokens.append(center.addObserver(
+            forName: UITextField.textDidEndEditingNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let field = note.object as? UITextField else { return }
+            MainActor.assumeIsolated { self?.endedEditing(field) }
+        })
         for scene in UIApplication.shared.connectedScenes {
             guard let scene = scene as? UIWindowScene else { continue }
             scene.windows.forEach(attach)
@@ -89,8 +105,9 @@ final class WindowWatcher {
     }
 
     func stop() {
-        if let token { NotificationCenter.default.removeObserver(token) }
-        token = nil
+        tokens.forEach(NotificationCenter.default.removeObserver)
+        tokens.removeAll()
+        editingField = nil
         for observer in observers.compactMap(\.observer) {
             observer.view?.removeGestureRecognizer(observer)
         }
@@ -99,14 +116,35 @@ final class WindowWatcher {
     }
 
     func attach(to window: UIWindow) {
-        guard window.gestureRecognizers?.contains(where: { $0 is TouchObserver }) != true else { return }
+        guard !Self.isInputWindow(window),
+              window.gestureRecognizers?.contains(where: { $0 is TouchObserver }) != true else { return }
         let observer = TouchObserver(rings: rings) { [weak self] window in
-            guard let self else { return false }
-            return self.visibility == .always || Self.isCaptured(window)
+            self?.shouldShow(in: window) ?? false
         }
         window.addGestureRecognizer(observer)
         observers.removeAll { $0.observer == nil }
         observers.append(WeakObserver(observer: observer))
+    }
+
+    func shouldShow(in window: UIWindow) -> Bool {
+        if editingField?.isSecureTextEntry == true { return false }
+        return visibility == .always || Self.isCaptured(window)
+    }
+
+    func beganEditing(_ field: UITextField) {
+        editingField = field
+        if field.isSecureTextEntry { rings.removeAll() }
+    }
+
+    func endedEditing(_ field: UITextField) {
+        if editingField === field { editingField = nil }
+    }
+
+    /// The system's keyboard and text-input windows. Rings over a keyboard would show
+    /// what was typed, so these windows are never watched.
+    static func isInputWindow(_ window: UIWindow) -> Bool {
+        let name = NSStringFromClass(type(of: window))
+        return name.contains("Keyboard") || name.contains("TextEffects")
     }
 
     private static func isCaptured(_ window: UIWindow) -> Bool {

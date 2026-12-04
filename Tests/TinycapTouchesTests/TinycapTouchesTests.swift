@@ -95,6 +95,53 @@ final class WindowWatcherTests: XCTestCase {
         XCTAssertFalse(observer.canBePrevented(by: tap))
     }
 
+    func testNoRingsWhileAPasswordFieldIsEdited() {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        let watcher = WindowWatcher(visibility: .always)
+        let password = UITextField()
+        password.isSecureTextEntry = true
+        let name = UITextField()
+
+        XCTAssertTrue(watcher.shouldShow(in: window))
+        watcher.beganEditing(password)
+        XCTAssertFalse(watcher.shouldShow(in: window))
+        // Ending some other field doesn't bring the rings back.
+        watcher.endedEditing(name)
+        XCTAssertFalse(watcher.shouldShow(in: window))
+        watcher.endedEditing(password)
+        XCTAssertTrue(watcher.shouldShow(in: window))
+
+        watcher.beganEditing(name)
+        XCTAssertTrue(watcher.shouldShow(in: window))
+        // "Show password" toggles are read at touch time.
+        name.isSecureTextEntry = true
+        XCTAssertFalse(watcher.shouldShow(in: window))
+    }
+
+    func testEditingNotificationsReachTheWatcher() {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        let watcher = WindowWatcher(visibility: .always)
+        watcher.start()
+        defer { watcher.stop() }
+        let password = UITextField()
+        password.isSecureTextEntry = true
+
+        NotificationCenter.default.post(name: UITextField.textDidBeginEditingNotification, object: password)
+        XCTAssertFalse(watcher.shouldShow(in: window))
+        NotificationCenter.default.post(name: UITextField.textDidEndEditingNotification, object: password)
+        XCTAssertTrue(watcher.shouldShow(in: window))
+    }
+
+    func testKeyboardWindowsAreNotWatched() {
+        final class FakeKeyboardWindow: UIWindow {}
+        let keyboard = FakeKeyboardWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        let watcher = WindowWatcher(visibility: .always)
+        watcher.attach(to: keyboard)
+
+        XCTAssertTrue(WindowWatcher.isInputWindow(keyboard))
+        XCTAssertTrue(observers(on: keyboard).isEmpty)
+    }
+
     func testStartAndStop() {
         TouchIndicators.start(showing: .always)
         XCTAssertTrue(TouchIndicators.isRunning)

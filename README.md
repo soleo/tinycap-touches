@@ -82,7 +82,8 @@ TouchIndicators.stop()
 ## What it can't show
 
 - Touches outside your app: the Home Screen, Control Center, other apps, and system sheets such as the share sheet or a permission alert.
-- Taps on the system keyboard, which iOS doesn't pass to the app.
+- Taps on the system keyboard. Rings over the keys would show what was typed, so keyboard windows are never watched.
+- Anything while a password field is being edited. All rings are off until editing ends, so a recording can't give a password away. This covers `UITextField` and SwiftUI's `SecureField`; a PIN pad you draw yourself is not detected, so call `TouchIndicators.stop()` around it.
 - A trackpad or mouse pointer on iPad. iOS already draws that pointer.
 
 ## How it works
